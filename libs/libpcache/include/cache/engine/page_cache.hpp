@@ -130,16 +130,17 @@ class PageCacheEngine {
 
     /**
      * @brief Syncs the blocks associated with an owner with the underlying filesystem.
-     * It calls pwritev for the dirty data chunks but fsync is not issued, for performance
-     * reasons.
+     * Checkpoints skip the durability barrier. A partial fault stops after at most one
+     * dirty block, leaving the data available for retry.
      *
      * @param owner the content id
      * @param size final file size
-     * @param orig_path original file name to sync data
-     * @return true the pages were synced
-     * @return false the content was not found
+     * @param path backing file name
+     * @param times timestamps to restore on full sync; null for data-only sync
+     * @return zero on success, negative errno on failure
      */
-    virtual bool sync_pages (string owner, off_t size, char* orig_path) = 0;
+    virtual int sync_pages (string owner, off_t size, const char* path, const struct timespec* times,
+                            bool durable, bool inject_partial) = 0;
 
     /**
      * @brief Renames the content associated with an owner to the new owner

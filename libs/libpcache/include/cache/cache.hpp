@@ -242,7 +242,8 @@ class Cache {
      * @param orig_path original path to write data
      * @return int true if item was removed
      */
-    int sync_owner (string owner, bool only_sync_data, char* orig_path);
+    int sync_owner (string owner, bool only_sync_data, const char* path,
+                    bool durable = true, bool inject_partial = false);
 
     /**
      * @brief Renames an item id

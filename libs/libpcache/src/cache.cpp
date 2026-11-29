@@ -352,7 +352,7 @@ bool Cache::truncate_item (string owner, off_t new_size) {
     return true;
 }
 
-int Cache::sync_owner (string owner, bool only_sync_data, char* orig_path) {
+int Cache::sync_owner (string owner, bool only_sync_data, const char* path, bool durable, bool inject_partial) {
 
     std::unique_lock<shared_mutex> lock (lock_cache_mtx, std::defer_lock);
     lock.lock ();
@@ -366,28 +366,12 @@ int Cache::sync_owner (string owner, bool only_sync_data, char* orig_path) {
     lockItem (owner);
     lock.unlock ();
 
-    int res;
-
-    // sync data
-
-    off_t last_size = get_content_metadata (owner)->size;
-
-    res = this->engine->sync_pages (owner, last_size, orig_path);
-    _get_content_ptr (owner)->set_data_sync_flag (true);
-
-    if (not only_sync_data) {
-
-        // sync metadata
-
-        Metadata* meta = _get_content_ptr (owner)->get_metadata ();
-
-        struct timeval times[2];
-        TIMESPEC_TO_TIMEVAL (&times[0], &(meta->atim));
-        TIMESPEC_TO_TIMEVAL (&times[1], &(meta->mtim));
-
-        const char* path = owner.c_str ();
-        utimes (path, times);
-    }
+    auto* meta = _get_content_ptr (owner)->get_metadata ();
+    const struct timespec times[] = {meta->atim, meta->mtim};
+    int res = engine->sync_pages (owner, meta->size, path, only_sync_data ? nullptr : times,
+                                  durable, inject_partial);
+    if (!res)
+        _get_content_ptr (owner)->set_data_sync_flag (true);
 
     unlockItem (owner);
 
@@ -557,7 +541,7 @@ bool Cache::lockItemCheckExists (string cid) {
 void Cache::full_checkpoint () {
 
     for (auto const& it : this->file_inode_mapping)
-        this->sync_owner (it.second, false, (char*)it.first.c_str ());
+        this->sync_owner (it.second, false, it.first.c_str (), false);
 }
 
 std::vector<tuple<string, size_t, vector<tuple<int, pair<int, int>, int>>>>

@@ -17,7 +17,7 @@
 #include <iterator>
 #include <map>
 #include <spdlog/spdlog.h>
-#include <sys/uio.h>
+#include <sys/stat.h>
 #include <tuple>
 #include <unistd.h>
 #include <unordered_map>
@@ -471,99 +471,56 @@ void CustomCacheEngine::make_block_readable_to_offset (string cid,
     }
 }
 
-bool CustomCacheEngine::sync_pages (string owner, off_t size, char* orig_path) {
-
+int CustomCacheEngine::sync_pages (string owner, off_t size, const char* path, const struct timespec* times,
+                    bool durable, bool inject_partial) {
     std::unique_lock<std::shared_mutex> lock (lock_cache_mtx);
+    int fd = open (path, O_WRONLY);
+    if (fd < 0)
+        return -errno;
 
-    int fd = open (orig_path, O_WRONLY);
-
-    // std::printf ("\tengine: (fsync) %s opened descriptor %d\n", owner.c_str (), fd);
-
-    if (this->owner_pages_mapping.find (owner) != this->owner_pages_mapping.end ()) {
-
-        off_t wrote_bytes = 0;
-        off_t page_streak = 0;
-
-        auto& iterate_blocks = this->owner_ordered_pages_mapping.at (owner);
-
-        map<int, tuple<int, Page*, pair<int, int>, bool>> new_iterate_blocks;
-
-        for (auto cit = iterate_blocks.begin (); cit != iterate_blocks.end (); cit++) {
-            auto pptr = std::get<1> (cit->second);
-            if (pptr->is_page_dirty ()) {
-                new_iterate_blocks.insert ({cit->first, cit->second});
-                pptr->set_page_as_dirty (false);
-            }
-        }
-
-        off_t page_streak_last_offset =
-            (new_iterate_blocks.begin ()->first) * this->config->IO_BLOCK_SIZE;
-
-        vector<tuple<int, Page*, pair<int, int>, bool>> page_chunk;
-        page_chunk.reserve (new_iterate_blocks.size ());
-
-        for (auto it = new_iterate_blocks.begin (); it != new_iterate_blocks.end (); it++) {
-
-            auto current_block_id     = it->first;
-            auto const& next_block_id = std::next (it, 1)->first;
-
-            if ((page_streak < (__IOV_MAX - 1)) && (it != prev (new_iterate_blocks.end (), 1)) &&
-                (current_block_id == (next_block_id - 1))) {
-
-                page_streak++;
-
-                page_chunk.push_back (it->second);
-
-            } else {
-
-                page_streak++;
-
-                page_chunk.push_back (it->second);
-
-                struct iovec iov[page_streak];
-
-                page_streak_last_offset =
-                    (current_block_id - page_streak + 1) * this->config->IO_BLOCK_SIZE;
-
-                for (int p_id = 0; p_id < page_streak; p_id++) {
-
-                    int streak_block = current_block_id - page_streak + p_id + 1;
-
-                    auto const& streak_pair = page_chunk[p_id];
-                    // auto const& streak_pair     = iterate_blocks.at (streak_block);
-                    Page* page_ptr = get<1> (streak_pair);
-                    // auto const& block_data_offs = page_ptr->get_block_offsets (streak_block);
-                    auto const& block_data_offs = get<2> (streak_pair);
-                    iov[p_id].iov_base          = page_ptr->data + block_data_offs.first;
-                    if (p_id == page_streak - 1) {
-                        iov[p_id].iov_len =
-                            page_ptr->allocated_block_ids.get_readable_to (streak_block) + 1;
-                    } else {
-                        iov[p_id].iov_len = this->config->IO_BLOCK_SIZE;
-                    }
-
-                    // mark block as clean
-                    std::get<3> (iterate_blocks.at (streak_block)) = true;
+    int result = 0;
+    auto blocks = owner_ordered_pages_mapping.find (owner);
+    if (blocks != owner_ordered_pages_mapping.end ()) {
+        for (auto& [id, block] : blocks->second) {
+            auto* page = get<1> (block);
+            if (!page->is_page_dirty () || get<3> (block))
+                continue;
+            const char* data = page->data + get<2> (block).first;
+            off_t offset = static_cast<off_t> (id) * config->IO_BLOCK_SIZE;
+            size_t remaining = page->allocated_block_ids.get_readable_to (id) + 1;
+            while (remaining > 0) {
+                ssize_t n = pwrite (fd, data, remaining, offset);
+                if (n < 0 && errno == EINTR)
+                    continue;
+                if (n <= 0) {
+                    result = n < 0 ? -errno : -EIO;
+                    break;
                 }
-
-                wrote_bytes += pwritev (fd, iov, page_streak, page_streak_last_offset);
-
-                page_streak = 0;
-
-                page_chunk.clear ();
-
-                page_streak_last_offset = (current_block_id + 1) * this->config->IO_BLOCK_SIZE;
+                data += n;
+                offset += n;
+                remaining -= n;
             }
+            if (result || inject_partial)
+                break;
         }
     }
-
-    if (ftruncate (fd, size) < 0) {
-        spdlog::info ("ftruncate: failed");
+    if (!result && inject_partial)
+        result = -EIO;
+    if (!result && ftruncate (fd, size) < 0)
+        result = -errno;
+    if (!result && times && futimens (fd, times) < 0)
+        result = -errno;
+    if (!result && durable && (times ? fsync (fd) : fdatasync (fd)) < 0)
+        result = -errno;
+    if (close (fd) < 0 && !result)
+        result = -errno;
+    if (!result && blocks != owner_ordered_pages_mapping.end ()) {
+        for (auto& [id, block] : blocks->second) {
+            get<3> (block) = true;
+            get<1> (block)->set_page_as_dirty (false);
+        }
     }
-
-    close (fd);
-
-    return 0;
+    return result;
 }
 
 bool CustomCacheEngine::rename_owner_pages (string old_owner, string new_owner) {
