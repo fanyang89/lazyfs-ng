@@ -172,6 +172,8 @@ void fht_worker (LazyFS* filesystem) {
                     }
                 }
 
+            } else if (!strcmp (buffer, "lazyfs::release-write")) {
+                filesystem->release_write_reply ();
             } else if (!strcmp (buffer, "lazyfs::clear-cache")) {
 
                 spdlog::info ("[lazyfs.faults.worker]: received '{}'", string (buffer));
@@ -407,6 +409,8 @@ void fht_worker (LazyFS* filesystem) {
 
                 spdlog::info (
                     "[lazyfs.faults.worker] help: 'lazyfs::clear-cache' => clears un-fsynced data");
+                spdlog::info (
+                    "[lazyfs.faults.worker] help: 'lazyfs::release-write' => release held write reply");
                 spdlog::info (
                     "[lazyfs.faults.worker] help: 'lazyfs::display-cache-usage' => shows the "
                     "cache usage (#pages)");

@@ -161,6 +161,26 @@ occurrence = 2
 
 In torn-seq and torn-op faults, configure parameter `file` with the absolute path using the root directory of LazyFS.
 
+**Order two concurrent write completions.** `hold-write` delays the reply to the
+first matching write that finishes processing. It leaves the write in the normal
+cache and does not sync, undo, or reorder backing-file writes. Configure one
+rule per mount with a distinct `faults.fifo_path_completed` notification FIFO:
+
+```toml
+[[injection]]
+type = "hold-write"
+file = "/absolute/backing/directory/a"
+timeout_ms = 10000
+```
+
+On a multithreaded mount, open the notification FIFO for reading and start write
+A on a separate thread. Wait for `held::write`, then write B to a different file
+and wait for B's write to return. Send `lazyfs::release-write` followed by a
+newline to the command FIFO; A can now return. Keep the notification reader
+open throughout. Use independent files because the kernel can serialize writes
+to one inode. If the controller never releases A, the reply proceeds normally
+after `timeout_ms` (1–60000 ms). Each mount holds at most one reply.
+
 Other parameters:
 
 - **fifo_path**: The absolute path where the faults FIFO should be created.

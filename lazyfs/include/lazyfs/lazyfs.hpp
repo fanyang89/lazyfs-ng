@@ -13,6 +13,7 @@
 #include <cache/cache.hpp>
 #include <cache/config/config.hpp>
 #include <cache/engine/backends/custom/custom_cache.hpp>
+#include <condition_variable>
 #include <lazyfs/fusepp/Fuse-impl.h>
 #include <lazyfs/fusepp/Fuse.h>
 #include <regex>
@@ -76,6 +77,11 @@ class Write {
 class LazyFS : public Fusepp::Fuse<LazyFS> {
 
   private:
+    enum class WriteHold { armed, waiting, done };
+    WriteHold write_hold = WriteHold::armed;
+    std::mutex hold_mutex;
+    std::condition_variable hold_changed;
+    void hold_write_reply (const char* path);
     static int write_data (const char* path, const char* buf, size_t size, off_t offset,
                            struct fuse_file_info* fi);
     /**
@@ -135,6 +141,7 @@ class LazyFS : public Fusepp::Fuse<LazyFS> {
     std::mutex injecting_fault_lock;
 
   public:
+    void release_write_reply ();
 
     /**
      * @brief Map of faults associated with each filesystem operation

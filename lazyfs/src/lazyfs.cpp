@@ -683,7 +683,10 @@ void* LazyFS::lfs_init (struct fuse_conn_info* conn, struct fuse_config* cfg) {
     return this_ ();
 }
 
-void LazyFS::lfs_destroy (void*) { spdlog::info ("[lazyfs]: stopping LazyFS..."); }
+void LazyFS::lfs_destroy (void* data) {
+    static_cast<LazyFS*> (data)->release_write_reply ();
+    spdlog::info ("[lazyfs]: stopping LazyFS...");
+}
 
 int LazyFS::lfs_getattr (const char* path, struct stat* stbuf, struct fuse_file_info* fi) {
 
@@ -945,6 +948,39 @@ int LazyFS::lfs_create (const char* path, mode_t mode, struct fuse_file_info* fi
     return 0;
 }
 
+void LazyFS::hold_write_reply (const char* path) {
+    if (FSConfig->hold_write_path.empty () || FSConfig->hold_write_path != path)
+        return;
+    std::unique_lock<std::mutex> lock (hold_mutex);
+    if (write_hold != WriteHold::armed)
+        return;
+    write_hold = WriteHold::waiting;
+
+    // Never block the FUSE worker on a missing reader or a full notification FIFO.
+    int fd = open (FSConfig->FIFO_PATH_COMPLETED.c_str (), O_RDWR | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    struct stat st;
+    constexpr char event[] = "held::write\n";
+    bool notified = fd >= 0 && fstat (fd, &st) == 0 && S_ISFIFO (st.st_mode) &&
+                    write (fd, event, sizeof (event) - 1) == sizeof (event) - 1;
+    if (fd >= 0)
+        close (fd);
+    if (!notified) {
+        spdlog::warn ("[lazyfs.faults]: could not notify controller of held write to {}", path);
+    } else if (!hold_changed.wait_for (lock, std::chrono::milliseconds (FSConfig->hold_write_timeout_ms),
+                                       [this] { return write_hold == WriteHold::done; })) {
+        spdlog::warn ("[lazyfs.faults]: timed out holding write reply for {}", path);
+    }
+    write_hold = WriteHold::done;
+}
+
+void LazyFS::release_write_reply () {
+    std::lock_guard<std::mutex> lock (hold_mutex);
+    if (write_hold == WriteHold::waiting) {
+        write_hold = WriteHold::done;
+        hold_changed.notify_one ();
+    }
+}
+
 int LazyFS::lfs_write (const char* path,
                        const char* buf,
                        size_t size,
@@ -970,6 +1006,8 @@ int LazyFS::lfs_write (const char* path,
     }
     this_ ()->trigger_crash_fault ("write", "after", path, "", fault_type);
     this_ ()->trigger_configured_clear_fault ("write", "after", path, "");
+    lock.unlock ();
+    this_ ()->hold_write_reply (path);
     return res;
 }
 

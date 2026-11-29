@@ -34,6 +34,14 @@ MOUNTED_TESTS = [
     "test_write",
 ]
 
+sh_test(
+    name = "write_completion_test",
+    srcs = ["scripts/test-write-completion.py"],
+    args = ["$(location :lazyfs)"],
+    data = [":lazyfs"],
+    tags = ["local"],
+)
+
 [cc_binary(
     name = name,
     testonly = True,

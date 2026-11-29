@@ -56,6 +56,8 @@ class Config {
   public:
     SyncFault take_sync_fault (const char* path);
     int take_io_error (const char* path, bool writing);
+    string hold_write_path;
+    int hold_write_timeout_ms = 0;
     /**
      * @brief Whether to log filesystem operations to stdout
      *
