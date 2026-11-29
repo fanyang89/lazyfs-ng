@@ -950,16 +950,31 @@ int LazyFS::lfs_write (const char* path,
                        size_t size,
                        off_t offset,
                        struct fuse_file_info* fi) {
-
+    if (this_ ()->FSConfig->log_all_operations) {
+        spdlog::info ("[lazyfs.ops]: {}(path={},size={},off={})", __FUNCTION__, path, size, offset);
+    }
+    if (int error = this_ ()->FSConfig->take_io_error (path, true))
+        return error;
     this_ ()->trigger_crash_fault ("write", "before", path, "", CLEAR);
     this_ ()->trigger_configured_clear_fault ("write", "before", path, "");
 
     std::shared_lock<std::shared_mutex> lock (cache_command_lock);
+    int res = write_data (path, buf, size, offset, fi);
+    if (res < 0)
+        return res;
 
-    if (this_ ()->FSConfig->log_all_operations) {
-        spdlog::info ("[lazyfs.ops]: {}(path={},size={},off={})", __FUNCTION__, path, size, offset);
+    const char* fault_type = TORN_SEQ;
+    if (!this_ ()->persist_write (path, buf, size, offset)) {
+        this_ ()->split_write (path, buf, size, offset);
+        fault_type = TORN_OP;
     }
+    this_ ()->trigger_crash_fault ("write", "after", path, "", fault_type);
+    this_ ()->trigger_configured_clear_fault ("write", "after", path, "");
+    return res;
+}
 
+int LazyFS::write_data (const char* path, const char* buf, size_t size, off_t offset,
+                        struct fuse_file_info* fi) {
     int fd;
     int res;
 
@@ -1031,7 +1046,7 @@ int LazyFS::lfs_write (const char* path,
                 if (size_to_fill > 0) {
 
                     char* fill_zeros = (char*)calloc (size_to_fill, 1);
-                    lfs_write (path, fill_zeros, size_to_fill, FILE_SIZE_BEFORE, NULL);
+                    write_data (path, fill_zeros, size_to_fill, FILE_SIZE_BEFORE, NULL);
                     free (fill_zeros);
                 }
             }
@@ -1274,17 +1289,6 @@ int LazyFS::lfs_write (const char* path,
         close (fd_caching);
     }
 
-    // ----------------------------------------------------------------------------------
-    
-    string fault_type = CLEAR;
-    bool crash_added = this_ () -> persist_write(path,buf,size,offset);
-    if (!crash_added) { //At the moment only one fault type can be injected
-        crash_added =  this_ () -> split_write(path,buf,size,offset);
-        fault_type = TORN_OP;
-    } else {
-        fault_type = TORN_SEQ; 
-    }
-
     // res should be = actual bytes written as pwrite could fail...
     res = size;
 
@@ -1296,11 +1300,6 @@ int LazyFS::lfs_write (const char* path,
     if (fi == NULL)
         close (fd);
 
-    
-
-    this_ ()->trigger_crash_fault ("write", "after", path, "",fault_type);
-    this_ ()->trigger_configured_clear_fault ("write", "after", path, "");
-
     return res;
 }
 
@@ -1309,15 +1308,16 @@ int LazyFS::lfs_read (const char* path,
                       size_t size,
                       off_t offset,
                       struct fuse_file_info* fi) {
+    if (this_ ()->FSConfig->log_all_operations) {
+        spdlog::info ("[lazyfs.ops]: {}(path={},size={},off={})", __FUNCTION__, path, size, offset);
+    }
+    if (int error = this_ ()->FSConfig->take_io_error (path, false))
+        return error;
 
     this_ ()->trigger_crash_fault ("read", "before", path, "", CLEAR);
     this_ ()->trigger_configured_clear_fault ("read", "before", path, "");
 
     std::shared_lock<std::shared_mutex> lock (cache_command_lock);
-
-    if (this_ ()->FSConfig->log_all_operations) {
-        spdlog::info ("[lazyfs.ops]: {}(path={},size={},off={})", __FUNCTION__, path, size, offset);
-    }
 
     int fd;
     int res;
@@ -1812,7 +1812,7 @@ int LazyFS::lfs_truncate (const char* path, off_t truncate_size, struct fuse_fil
         char* buf = (char*)malloc (add_bytes_total);
         memset (buf, 0, add_bytes_total);
 
-        int r = lfs_write (path, buf, add_bytes_total, add_bytes_from_offset, fi);
+        int r = write_data (path, buf, add_bytes_total, add_bytes_from_offset, fi);
 
         if (r != add_bytes_total) {
 

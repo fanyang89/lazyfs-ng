@@ -162,10 +162,22 @@ unordered_map<string,vector<faults::Fault*>> Config::load_config (string filenam
             bool valid_fault = true;
             string error_msg{};
 
-            if (type == "fsync-eio") {
+            if (type == "io-error") {
+                auto file = toml::find<string> (injection, "file");
+                auto op = toml::find<string> (injection, "op");
+                auto error = toml::find<string> (injection, "errno");
+                auto occurrence = toml::find<toml::integer> (injection, "occurrence");
+                if (file.empty () || file.front () != '/' || occurrence < 1 ||
+                    (op != "read" && op != "write") ||
+                    (error != "EIO" && !(op == "write" && error == "ENOSPC")))
+                    throw runtime_error ("Invalid io-error file, operation, errno, or occurrence");
+                auto& rules = op == "write" ? write_errors : read_errors;
+                if (!rules.emplace (file, make_pair (occurrence, error == "EIO" ? EIO : ENOSPC)).second)
+                    throw runtime_error ("Duplicate io-error rule: " + op + " " + file);
+            } else if (type == "fsync-eio") {
                 auto file = toml::find<string> (injection, "file");
                 auto phase = toml::find<string> (injection, "timing");
-                int occurrence = toml::find<int> (injection, "occurrence");
+                auto occurrence = toml::find<toml::integer> (injection, "occurrence");
                 const unordered_map<string, SyncFault> phases = {{"before", SyncFault::before},
                     {"during", SyncFault::during}, {"after", SyncFault::after}};
                 if (file.empty () || file.front () != '/' || occurrence < 1 || !phases.count (phase))
@@ -428,6 +440,19 @@ SyncFault Config::take_sync_fault (const char* path) {
 }
 
 void Config::set_eviction_flag (bool flag) { this->APPLY_LRU_EVICTION = flag; }
+
+int Config::take_io_error (const char* path, bool writing) {
+    auto& rules = writing ? write_errors : read_errors;
+    // Rules are fixed at mount time; only matching counters need synchronization.
+    if (rules.empty ())
+        return 0;
+    auto it = rules.find (path);
+    if (it == rules.end ())
+        return 0;
+    lock_guard<mutex> lock (io_error_mutex);
+    auto& [remaining, error] = it->second;
+    return remaining > 0 && --remaining == 0 ? -error : 0;
+}
 
 void Config::print_config () {
 

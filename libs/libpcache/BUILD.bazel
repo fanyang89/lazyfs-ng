@@ -1,4 +1,4 @@
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 
 cc_library(
     name = "pcache",
@@ -14,5 +14,15 @@ cc_library(
     deps = [
         "@spdlog",
         "@toml11",
+    ],
+)
+
+cc_test(
+    name = "io_error_test",
+    size = "small",
+    srcs = ["unit/io_error_test.cpp"],
+    deps = [
+        ":pcache",
+        "@googletest//:gtest_main",
     ],
 )
