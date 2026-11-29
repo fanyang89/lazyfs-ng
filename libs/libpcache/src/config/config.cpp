@@ -162,7 +162,17 @@ unordered_map<string,vector<faults::Fault*>> Config::load_config (string filenam
             bool valid_fault = true;
             string error_msg{};
 
-            if (type == "io-error") {
+            if (type == "hold-write") {
+                auto file = toml::find<string> (injection, "file");
+                auto timeout = toml::find<toml::integer> (injection, "timeout_ms");
+                if (!hold_write_path.empty () || file.empty () || file.front () != '/' ||
+                    timeout < 1 || timeout > 60000 || FIFO_PATH_COMPLETED.empty () ||
+                    FIFO_PATH_COMPLETED == FIFO_PATH)
+                    throw runtime_error ("hold-write requires one absolute file, timeout_ms in "
+                                         "1..60000 and a separate fifo_path_completed");
+                hold_write_path = file;
+                hold_write_timeout_ms = static_cast<int> (timeout);
+            } else if (type == "io-error") {
                 auto file = toml::find<string> (injection, "file");
                 auto op = toml::find<string> (injection, "op");
                 auto error = toml::find<string> (injection, "errno");
