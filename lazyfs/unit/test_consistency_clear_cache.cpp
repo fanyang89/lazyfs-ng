@@ -1,5 +1,6 @@
 
 #include <chrono>
+#include <cstdlib>
 #include <errno.h>
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -12,7 +13,6 @@
 #include <unistd.h>
 
 #define IO_BLOCK_SIZE 4096
-#define FAULTS_PIPE_PATH "/home/gsd/faults-example.fifo"
 
 using namespace std;
 using namespace std::chrono_literals;
@@ -21,7 +21,8 @@ int custom_argc;
 char** custom_argv;
 
 int clear_cache_command () {
-    int pipefd = open (FAULTS_PIPE_PATH, O_WRONLY);
+    const char* fifo = std::getenv ("LAZYFS_TEST_FIFO");
+    int pipefd = open (fifo ? fifo : "/tmp/faults.fifo", O_WRONLY);
     if (pipefd < 0)
         return -1;
     int r = write (pipefd, "lazyfs::clear-cache\n", 20);

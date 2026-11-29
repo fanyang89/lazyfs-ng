@@ -1,0 +1,56 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+cc_library(
+    name = "fusepp",
+    hdrs = [
+        "include/lazyfs/fusepp/Fuse-impl.h",
+        "include/lazyfs/fusepp/Fuse.h",
+    ],
+    includes = ["include"],
+    textual_hdrs = ["include/lazyfs/fusepp/Fuse.cpp"],
+    deps = ["@libfuse"],
+)
+
+cc_binary(
+    name = "lazyfs",
+    srcs = [
+        "include/lazyfs/lazyfs.hpp",
+        "src/lazyfs.cpp",
+        "src/main.cpp",
+    ],
+    deps = [
+        ":fusepp",
+        "//libs/libpcache:pcache",
+        "@spdlog",
+    ],
+)
+
+MOUNTED_TESTS = [
+    "test_consistency_clear_cache",
+    "test_file_links_clear_cache",
+    "test_metadata",
+    "test_truncate_clear_cache",
+    "test_write",
+]
+
+[cc_binary(
+    name = name,
+    testonly = True,
+    srcs = ["unit/" + name + ".cpp"],
+    deps = ["@googletest//:gtest"],
+) for name in MOUNTED_TESTS]
+
+sh_test(
+    name = "mounted_tests",
+    srcs = ["scripts/mounted-tests.sh"],
+    args = [
+        "$(location :lazyfs)",
+        "$(location config/default.toml)",
+    ] + ["$(location :%s)" % name for name in MOUNTED_TESTS],
+    data = [
+        ":lazyfs",
+        "config/default.toml",
+    ] + MOUNTED_TESTS,
+    tags = ["local"],  # Needs /dev/fuse and fusermount3.
+)

@@ -1,5 +1,3 @@
 #!/bin/bash
-mkdir -p build
-cd build
-cmake ..
-cmake --build .
+cd "$(dirname "$0")" || exit 1
+exec bazel build //tests/lfscheck

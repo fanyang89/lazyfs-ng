@@ -11,6 +11,14 @@ For now, these are the **test suites and scripts** you can use to check LazyFS's
 
     Covers the basic functionality of LazyFS with deterministic testing. Allows keeping track of edge cases that caused bugs in the past.
 
+    On a Linux host with `/dev/fuse` and `fusermount3`, run:
+
+    ```bash
+    bazel test //lazyfs:mounted_tests --test_output=errors
+    ```
+
+    The runner mounts LazyFS with a private FIFO and a 1 MB cache, runs the five binaries sequentially, then unmounts it. By default all files stay in Bazel's temporary test directory. To choose empty mount and backing directories, use `lazyfs/scripts/run-tests.sh -m MOUNT_DIR -r ROOT_DIR`.
+
 2. **lfscheck** (*in pipeline*)
 
     This tool was built to ensure that after clearing the cache, LazyFS shows only the synced data since the last *fsync* call. The test is composed of N worker threads and one monitor thread:
@@ -32,15 +40,14 @@ For now, these are the **test suites and scripts** you can use to check LazyFS's
 
     ```console
     # Build lfscheck
-    cd tests/lfscheck
-    ./build.sh
+    bazel build //tests/lfscheck
 
     # Mount LazyFS
     # ./scripts/mount-lazyfs ...
 
     # Run example
-    ./build/lfscheck -m MOUNT_DIR -f FIFO_PATH -n NR_THREADS -t TEST_TIME_SECS
-    ./build/lfscheck --help
+    ./bazel-bin/tests/lfscheck/lfscheck -m MOUNT_DIR -f FIFO_PATH -n NR_THREADS -t TEST_TIME_SECS
+    ./bazel-bin/tests/lfscheck/lfscheck --help
     ```
 
     There is an example output (`examples/example-100th-60s`) of running `lfscheck` for 100 threads (100 files), during a one minute run.

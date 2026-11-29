@@ -1,0 +1,11 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+[cc_binary(
+    name = name,
+    srcs = [name + ".c"],
+) for name in [
+    "fsync",
+    "read",
+    "truncate",
+    "write",
+]]

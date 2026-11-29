@@ -1,5 +1,3 @@
 #!/bin/sh
-mkdir -p build
-cd build
-cmake -DLAZYFS_BUILD_TESTS=OFF ..
-cmake --build .
+cd "$(dirname "$0")" || exit 1
+exec bazel build //lazyfs

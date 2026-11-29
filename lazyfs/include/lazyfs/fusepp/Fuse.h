@@ -33,7 +33,7 @@
 #include <cache/cache.hpp>
 #include <cache/engine/backends/custom/custom_cache.hpp>
 #include <cstring>
-#include <fuse3/fuse.h>
+#include <fuse.h>
 
 using namespace cache;
 using namespace cache::engine::backends::custom;

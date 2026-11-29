@@ -1,0 +1,3 @@
+build --cxxopt=-std=c++17
+# Bazel caches compile actions; distro ccache wrappers cannot write from the sandbox.
+build --action_env=CCACHE_DISABLE=1

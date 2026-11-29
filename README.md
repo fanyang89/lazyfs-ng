@@ -42,20 +42,16 @@ Please cite the [following paper](https://www.vldb.org/pvldb/vol17/p3017-ramos.p
 
 LazyFS was tested with ext4 (with the default mount options) as the underlying file system (FUSE backend), in both Debian 11 (bullseye) and Ubuntu 20.04 (focal) environment. It is C++17 compliant and requires the following packages to be installed:
 
--   `CMake` and `g++`:
+-   Bazel (use Bazelisk to select the version in `.bazelversion`) and `g++`:
 
 ```bash
-sudo apt install g++ cmake
-
-# The following versions are used during development:
-# cmake: 3.16.3
-# g++: 9.4.0
+sudo apt install g++
 ```
 
 -   `FUSE 3`:
 
 ```bash
-sudo apt install libfuse3-dev libfuse3-3 fuse3
+sudo apt install fuse3
 ```
 
 FUSE requires the option `allow_other` as a startup argument so that other users can read and write files, besides the user owning the file system. For that, you must uncomment/add the following line on the configuration file `/etc/fuse.conf`:
@@ -64,16 +60,22 @@ FUSE requires the option `allow_other` as a startup argument so that other users
 user_allow_other
 ```
 
-Compile and install the caching library `libpcache`, which will be attached to **LazyFS**:
+Build LazyFS from the repository root. Bazel builds `libpcache` and the C++ dependencies automatically:
 
 ```bash
-cd libs/libpcache && ./build.sh && cd -
+bazel build //lazyfs
 ```
 
-Finally, build `lazyfs`:
+The executable is `bazel-bin/lazyfs/lazyfs`. To build all targets, including the mounted tests, `lfscheck`, and the filesystem utilities:
 
 ```bash
-cd lazyfs && ./build.sh && cd -
+bazel build //...
+```
+
+Run the mounted test suite on a Linux host with `/dev/fuse` and `fusermount3`:
+
+```bash
+bazel test //... --test_output=errors
 ```
 
 ## Running and Injecting faults

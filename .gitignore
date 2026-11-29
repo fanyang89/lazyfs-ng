@@ -45,6 +45,7 @@
 
 # Build folders
 build/
+/bazel-*
 
 # Vscode files
 .vscode/**
