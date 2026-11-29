@@ -1571,15 +1571,18 @@ int LazyFS::lfs_fsync (const char* path, int isdatasync, struct fuse_file_info* 
 
     bool is_owner_cached = this_ ()->FSCache->has_content_cached (inode);
 
-    int res;
-
-    if (isdatasync)
-        res = is_owner_cached ? this_ ()->FSCache->sync_owner (inode, true, (char*)path)
-                              : fdatasync (fi->fh);
-    else
-        res = is_owner_cached ? this_ ()->FSCache->sync_owner (inode, false, (char*)path)
-                              : fsync (fi->fh);
-
+    using cache::config::SyncFault;
+    auto fault = this_ ()->FSConfig->take_sync_fault (path);
+    int res = 0;
+    if (fault == SyncFault::before || (!is_owner_cached && fault == SyncFault::during)) {
+        res = -EIO;
+    } else if (is_owner_cached) {
+        res = this_ ()->FSCache->sync_owner (inode, isdatasync, path, true, fault == SyncFault::during);
+    } else if ((isdatasync ? fdatasync (fi->fh) : fsync (fi->fh)) < 0) {
+        res = -errno;
+    }
+    if (!res && fault == SyncFault::after)
+        res = -EIO;
 
     this_ ()->trigger_crash_fault ("fsync", "after", path, "", CLEAR);
     this_ ()->trigger_configured_clear_fault ("fsync", "after", path, "");

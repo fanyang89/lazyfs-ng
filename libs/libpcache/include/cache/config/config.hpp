@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <sys/types.h>
 #include <atomic>
+#include <mutex>
 
 #include <faults/faults.hpp>
 
@@ -23,7 +24,11 @@ using namespace std;
 
 namespace cache::config {
 
+enum class SyncFault { none, before, during, after };
+
 class Config {
+    mutex sync_fault_mutex;
+    unordered_map<string, pair<int, SyncFault>> sync_faults;
 
   private:
     /**
@@ -45,6 +50,7 @@ class Config {
     void setup_config_manually (size_t io_blk_sz, size_t pg_sz, size_t nr_pgs);
 
   public:
+    SyncFault take_sync_fault (const char* path);
     /**
      * @brief Whether to log filesystem operations to stdout
      *

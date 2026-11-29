@@ -162,7 +162,17 @@ unordered_map<string,vector<faults::Fault*>> Config::load_config (string filenam
             bool valid_fault = true;
             string error_msg{};
 
-            if (type == TORN_SEQ) {
+            if (type == "fsync-eio") {
+                auto file = toml::find<string> (injection, "file");
+                auto phase = toml::find<string> (injection, "timing");
+                int occurrence = toml::find<int> (injection, "occurrence");
+                const unordered_map<string, SyncFault> phases = {{"before", SyncFault::before},
+                    {"during", SyncFault::during}, {"after", SyncFault::after}};
+                if (file.empty () || file.front () != '/' || occurrence < 1 || !phases.count (phase))
+                    throw runtime_error ("Invalid fsync-eio file, timing, or occurrence");
+                if (!sync_faults.emplace (file, make_pair (occurrence, phases.at (phase))).second)
+                    throw runtime_error ("Duplicate fsync-eio rule: " + file);
+            } else if (type == TORN_SEQ) {
                 //Checking the values of the parameters of the reordering fault 
                 valid_fault = true;
                 error_msg = "The following errors were found in the configuration file for a fault of type \"torn-seq\": \n";
@@ -407,6 +417,14 @@ unordered_map<string,vector<faults::Fault*>> Config::load_config (string filenam
 	
     }
     return faults;
+}
+
+SyncFault Config::take_sync_fault (const char* path) {
+    lock_guard<mutex> lock (sync_fault_mutex);
+    auto it = sync_faults.find (path);
+    if (it == sync_faults.end () || it->second.first == 0 || --it->second.first != 0)
+        return SyncFault::none;
+    return it->second.second;
 }
 
 void Config::set_eviction_flag (bool flag) { this->APPLY_LRU_EVICTION = flag; }
