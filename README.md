@@ -148,6 +148,17 @@ timing = "during"
 occurrence = 2
 ```
 
+- **io-error**: Fail the Nth matching FUSE request before reading or changing data. Use `EIO` for `read`; use `EIO` or `ENOSPC` for `write`. Configure at most one rule per absolute backing-file path and operation. Each rule fires once per mount, including under concurrent access. The counter tracks requests reaching LazyFS: kernel cache hits and LazyFS's internal writes do not count. For errors reported later during synchronization, use `fsync-eio` instead.
+
+```toml
+[[injection]]
+type = "io-error"
+file = "/absolute/backing/directory/data"
+op = "write"
+errno = "ENOSPC"
+occurrence = 2
+```
+
 In torn-seq and torn-op faults, configure parameter `file` with the absolute path using the root directory of LazyFS.
 
 Other parameters:

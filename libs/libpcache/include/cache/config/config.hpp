@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <sys/types.h>
 #include <atomic>
+#include <cstdint>
 #include <mutex>
 
 #include <faults/faults.hpp>
@@ -28,7 +29,10 @@ enum class SyncFault { none, before, during, after };
 
 class Config {
     mutex sync_fault_mutex;
-    unordered_map<string, pair<int, SyncFault>> sync_faults;
+    unordered_map<string, pair<int64_t, SyncFault>> sync_faults;
+    using ErrorRules = unordered_map<string, pair<int64_t, int>>;
+    ErrorRules read_errors, write_errors;
+    mutex io_error_mutex;
 
   private:
     /**
@@ -51,6 +55,7 @@ class Config {
 
   public:
     SyncFault take_sync_fault (const char* path);
+    int take_io_error (const char* path, bool writing);
     /**
      * @brief Whether to log filesystem operations to stdout
      *

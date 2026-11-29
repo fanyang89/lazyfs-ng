@@ -76,6 +76,8 @@ class Write {
 class LazyFS : public Fusepp::Fuse<LazyFS> {
 
   private:
+    static int write_data (const char* path, const char* buf, size_t size, off_t offset,
+                           struct fuse_file_info* fi);
     /**
      * @brief The Cache interface
      *
